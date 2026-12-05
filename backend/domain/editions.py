@@ -74,8 +74,14 @@ def append(conn, code, body, actor):
     topics = sorted(topic.value for topic in body.topics)
     chapters = sorted(chapter.value for chapter in body.mandatory_chapters)
     digest = sha256(json.dumps([body.summary, topics, chapters], ensure_ascii=False).encode()).hexdigest()
-    return conn.execute(
+    edition = conn.execute(
         "INSERT INTO notice_editions (notice_code,edition,summary,topics,mandatory_chapters,digest,filed_by) "
         "VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING *",
         (code, previous+1, body.summary, topics, chapters, digest, actor),
     ).fetchone()
+    if previous:
+        # A revision vacates slots the old draft had not actually collected;
+        # received reservations stay behind and keep consuming shift quota.
+        from domain.shifts import release_for_new_edition
+        release_for_new_edition(conn, code)
+    return edition
